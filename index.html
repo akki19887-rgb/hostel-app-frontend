@@ -6104,7 +6104,12 @@
                 converted: ['Listing bani','bg-green-50 text-green-700 border-green-200']
             };
 
-            box.innerHTML = rows.map(l => {
+            box.innerHTML = leadViewToggle()
+                + (leadView === 'card'
+                    ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;">'
+                    : '<div class="space-y-3">')
+                + rows.map(l => {
+                if (leadView === 'card' && !leadKhule.has(l.id)) return leadGuestCard(l);
                 const [txt, cls] = chip[l.status] || chip.new;
                 const ph = (l.phone || '').trim();
                 const last = (l.contactLog && l.contactLog.length) ? l.contactLog[l.contactLog.length - 1] : null;
