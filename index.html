@@ -6270,6 +6270,77 @@ function bharo(){try{if(window.opener&&!window.opener.closed&&window.opener.buil
             w.document.open(); w.document.write(html); w.document.close();
         }
 
+        // ============================================================
+        //  LEAD CARD - guest jaisa saaf card (sirf admin/staff ko)
+        //
+        //  Purane card me 10-11 button ek saath the - naya staff samajh hi nahi
+        //  pata tha kya dabana hai. Ab card waisa dikhta hai jaisa guest ko
+        //  hostel dikhta hai, sirf 3 kaam ke button ke saath. Baaki sab "Aur"
+        //  dabane par wahi purana poora card khulta hai - kuch hataya nahi gaya.
+        // ============================================================
+        var leadView = 'card';
+        var leadKhule = new Set();
+
+        function setLeadView(v) { leadView = v; renderLeads(); }
+        function leadMore(id) {
+            if (leadKhule.has(id)) leadKhule.delete(id); else leadKhule.add(id);
+            renderLeads();
+        }
+
+        function leadViewToggle() {
+            const b = (v, label) => `<button type="button" onclick="setLeadView('${v}')" style="padding:7px 14px;border-radius:999px;font-weight:800;font-size:12px;border:1px solid ${leadView === v ? '#1e293b' : '#cbd5e1'};background:${leadView === v ? '#1e293b' : '#fff'};color:${leadView === v ? '#fff' : '#475569'};">${label}</button>`;
+            return `<div style="display:flex;gap:8px;margin-bottom:12px;">${b('card', '&#127183; Card')}${b('list', '&#9776; Poori jaankari')}</div>`;
+        }
+
+        function leadGuestCard(l) {
+            const r = leadChecklist(l);
+            const g = { Female: 'Girls', Male: 'Boys', 'Co-ed': 'Co-ed' }[l.gender] || '';
+            const gLook = { Girls: 'background:#fdf2f8;border-color:#f9a8d4;color:#be185d;', Boys: 'background:#eff6ff;border-color:#93c5fd;color:#1d4ed8;', 'Co-ed': 'background:#f5f3ff;border-color:#c4b5fd;color:#6d28d9;' };
+            const gTxt = g === 'Girls' ? '&#128103; Girls Only' : g === 'Boys' ? '&#128102; Boys Only' : g ? '&#128101; Co-ed' : '&#10067; Girls/Boys?';
+            const chetavni = (l.tasks || []).map(String).filter(t => t.startsWith('⛔') || t.startsWith('⚠'));
+            const c = l.coordinates || {};
+            const ph = String(l.phone || '').replace(/\D/g, '').slice(-10);
+            const rang = r.pct >= 80 ? '#16a34a' : (r.pct >= 50 ? '#f59e0b' : '#ef4444');
+            const stat = { new: ['Chhua nahi', '#f1f5f9', '#475569'], contacted: ['Phone kiya', '#eff6ff', '#1d4ed8'], agreed: ['Raazi', '#fffbeb', '#b45309'], refused: ['Mana kiya', '#fef2f2', '#b91c1c'], converted: ['Listing bani', '#f0fdf4', '#15803d'] }[l.status] || ['Chhua nahi', '#f1f5f9', '#475569'];
+            const kiraya = (l.rentFrom != null && l.rentFrom !== '') ? `&#8377;${Number(l.rentFrom).toLocaleString('en-IN')} se /month` : `<span style="color:#94a3b8;">&#8377; &mdash; kiraya baaki</span>`;
+            const area = l.locality || (l.address ? String(l.address).split(',').slice(-2, -1)[0] : '') || l.city || '';
+            const baaki = r.baaki.slice(0, 3).join(', ') + (r.baaki.length > 3 ? ` +${r.baaki.length - 3}` : '');
+            const pill = 'position:absolute;border-radius:999px;font-size:11px;font-weight:800;padding:4px 10px;';
+            return `
+            <div style="background:#fff;border-radius:24px;overflow:hidden;border:2px dashed ${chetavni.length ? '#ef4444' : '#f59e0b'};box-shadow:0 4px 14px rgba(15,23,42,.07);display:flex;flex-direction:column;">
+                <div style="height:140px;position:relative;background:linear-gradient(135deg,#e0e7ff,#fce7f3);display:flex;align-items:center;justify-content:center;">
+                    <div style="text-align:center;color:#6366f1;opacity:.55;"><div style="font-size:44px;line-height:1;">&#127968;</div><div style="font-size:11px;font-weight:800;">Photo baaki</div></div>
+                    ${(c.lat && c.lng) ? `<a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.lat},${c.lng}" target="_blank" rel="noopener" style="${pill}top:10px;left:10px;background:#fff;color:#1F3864;border:1px solid #e2e8f0;text-decoration:none;">&#128205; Street View</a>` : ''}
+                    <span style="${pill}top:10px;right:10px;background:#f59e0b;color:#1e293b;">&#128274; DRAFT</span>
+                    ${chetavni.length ? `<span style="position:absolute;left:0;right:0;bottom:0;background:#dc2626;color:#fff;font-size:11px;font-weight:800;padding:5px 10px;">${esc(chetavni[0])}</span>` : ''}
+                </div>
+                <div style="padding:12px 14px 4px;flex:1;">
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                        <span style="font-size:11px;font-weight:800;border:1px solid;border-radius:999px;padding:2px 8px;${gLook[g] || 'background:#f8fafc;border-color:#e2e8f0;color:#64748b;'}">${gTxt}</span>
+                        ${area ? `<span style="font-size:11px;font-weight:700;border:1px solid #e2e8f0;border-radius:999px;padding:2px 8px;color:#475569;background:#f8fafc;">&#128205; ${esc(area)}</span>` : ''}
+                        <span style="font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;margin-left:auto;background:${stat[1]};color:${stat[2]};">${stat[0]}</span>
+                    </div>
+                    <h4 style="font-size:18px;font-weight:900;color:#1e293b;line-height:1.2;margin:0;">${esc(l.name || '')}</h4>
+                    <p style="font-size:13px;font-weight:800;color:#4f46e5;margin:3px 0 8px;">${kiraya}</p>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <div style="flex:1;height:7px;background:#f1f5f9;border-radius:9px;overflow:hidden;"><div style="height:100%;width:${r.pct}%;background:${rang};"></div></div>
+                        <b style="font-size:11px;color:#334155;white-space:nowrap;">${r.pct}% taiyaar</b>
+                    </div>
+                    ${r.baaki.length ? `<p style="font-size:11px;color:#b45309;font-weight:700;margin:5px 0 0;">Baaki: ${esc(baaki)}</p>` : ''}
+                </div>
+                <div style="display:flex;gap:6px;padding:10px 14px 8px;">
+                    ${l.status !== 'converted'
+                        ? `<button type="button" onclick="buildHostelFromLead('${l.id}')" class="btn-gradient" style="flex:1;border:0;border-radius:12px;padding:10px 6px;color:#fff;font-weight:900;font-size:12px;">&#9999;&#65039; Hostel banao</button>`
+                        : `<span style="flex:1;text-align:center;border-radius:12px;padding:10px 6px;background:#f0fdf4;color:#15803d;font-weight:900;font-size:12px;">&#9989; Listing bani</span>`}
+                    <button type="button" onclick="leadMissingPdf('${jsq(l.id)}')" style="border:1px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:12px;padding:9px 10px;font-weight:800;font-size:12px;">&#128196; Kya baaki hai?</button>
+                </div>
+                <div style="display:flex;gap:6px;padding:0 14px 12px;">
+                    ${ph ? `<a href="tel:+91${ph}" style="flex:1;text-align:center;background:#f1f5f9;color:#334155;border-radius:10px;padding:7px;font-weight:800;font-size:12px;text-decoration:none;">&#128222; Call</a>` : `<span style="flex:1;text-align:center;color:#94a3b8;border-radius:10px;padding:7px;font-weight:700;font-size:12px;background:#f8fafc;">Number nahi</span>`}
+                    <button type="button" onclick="leadMore('${jsq(l.id)}')" style="flex:1;background:#f1f5f9;color:#334155;border:0;border-radius:10px;padding:7px;font-weight:800;font-size:12px;">&#8943; Aur</button>
+                </div>
+            </div>`;
+        }
+
         // Card ka beech ka hissa. Alag function isliye ki renderLeads ka template
         // pehle hi bahut lamba hai aur yahan chaar alag-alag cheezein sochni hain.
         function leadFacts(l) {
