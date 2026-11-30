@@ -6163,6 +6163,111 @@
             }).join('');
         }
 
+        // ============================================================
+        //  LEAD KITNA TAIYAAR HAI - card par patti + "Kya baaki hai?"
+        //
+        //  Soch: staff ko card dekhte hi samajh aaye ki is hostel ka kya-kya
+        //  pehle se pata hai aur malik se kya maangna hai. Pehle ye sab
+        //  dimaag me rakhna padta tha, aur visit par aadhi baat chhoot jati thi.
+        //  Sirf Leads page par dikhta hai (admin + staff) - guest ko kabhi nahi.
+        //  Kuch bhi likhta nahi, sirf lead ka data padhta hai.
+        // ============================================================
+        function leadChecklist(l) {
+            const ph = String(l.phone || '').replace(/\D/g, '');
+            const c = l.coordinates || {};
+            const done = l.status === 'converted';
+            const g = { Female: 'Girls', Male: 'Boys', 'Co-ed': 'Co-ed' }[l.gender] || '';
+            const rows = [
+                { k: 'Naam',               ok: !!(l.name || '').trim(),              v: l.name || '' },
+                { k: 'Owner ka number',    ok: ph.length >= 10,                        v: ph ? ph.slice(-10) : '' },
+                { k: 'Pata',               ok: !!(l.address || '').trim(),            v: l.address || '' },
+                { k: 'Map pin',            ok: !!(c.lat && c.lng),                     v: (c.lat && c.lng) ? 'Laga hua' : '' },
+                { k: 'Girls / Boys',       ok: !!g,                                    v: g },
+                { k: 'Kiraya (kahan se)',  ok: l.rentFrom != null && l.rentFrom !== '', v: (l.rentFrom != null && l.rentFrom !== '') ? ('Rs ' + Number(l.rentFrom).toLocaleString('en-IN') + ' se') : '' },
+                { k: 'Kul bed',            ok: l.beds != null && l.beds !== '',        v: (l.beds != null && l.beds !== '') ? String(l.beds) : '' },
+                { k: 'Suvidhayein',        ok: !!(l.facilities || '').trim(),         v: l.facilities || '' },
+                { k: 'Aane-jaane ka samay', ok: !!(l.hours || '').trim(),             v: l.hours || '' },
+                { k: 'Owner ki haan',      ok: !!l.consent || done,                    v: (l.consent || done) ? 'Li ja chuki' : '' },
+                { k: 'Saamne ki photo',    ok: done,                                   v: done ? 'Listing me' : '' },
+                { k: 'Floor, kamre, bed ka naksha', ok: done,                          v: done ? 'Listing me' : '' },
+                { k: 'Kamron ki photo',    ok: done,                                   v: done ? 'Listing me' : '' }
+            ];
+            const okCount = rows.filter(r => r.ok).length;
+            return { rows, pct: Math.round(okCount * 100 / rows.length), baaki: rows.filter(r => !r.ok).map(r => r.k) };
+        }
+
+        function leadReadiness(l) {
+            const r = leadChecklist(l);
+            const rang = r.pct >= 80 ? '#16a34a' : (r.pct >= 50 ? '#f59e0b' : '#ef4444');
+            return `<div style="margin:0 0 8px 0;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <div style="flex:1;height:7px;background:#f1f5f9;border-radius:9px;overflow:hidden;">
+                        <div style="height:100%;width:${r.pct}%;background:${rang};border-radius:9px;"></div>
+                    </div>
+                    <b style="font-size:11px;color:#334155;white-space:nowrap;">${r.pct}% taiyaar</b>
+                </div>
+                ${r.baaki.length ? `<p style="font-size:11px;color:#b45309;font-weight:700;margin-top:4px;">Baaki: ${esc(r.baaki.join(', '))}</p>` : ''}
+            </div>`;
+        }
+
+        // Kaam ki list ke chip. ⛔ / ⚠️ se shuru hone wale laal - taaki khatre wala
+        // hostel door se dikh jaye aur koi bina jaanche listing na bana de.
+        function leadTaskChips(l) {
+            if (!l.tasks || !l.tasks.length) return '';
+            return `<p class="text-[11px] mb-2">${l.tasks.map(t => {
+                const s = String(t || '');
+                const laal = s.startsWith('⛔') || s.startsWith('⚠');
+                return laal
+                    ? `<span class="inline-block rounded-full px-2 py-0.5 mr-1 mb-1" style="background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;font-weight:800;">${esc(s)}</span>`
+                    : `<span class="inline-block bg-blue-50 text-blue-700 rounded-full px-2 py-0.5 mr-1 mb-1">${esc(s)}</span>`;
+            }).join('')}</p>`;
+        }
+
+        // "Kya baaki hai?" - ek saaf panna jise staff malik ko dikha sake ya
+        // Print > Save as PDF kar sake. Har kami ke aage "Bharein" - dabate hi
+        // wahi purana "Hostel banao" khulta hai (lead se bhara hua), aur malik
+        // ki haan ka sawaal bhi wahi poochhta hai. Naya raasta nahi banaya.
+        function leadMissingPdf(leadId) {
+            const l = (typeof leadsCache !== 'undefined' ? leadsCache : []).find(x => x.id === leadId);
+            if (!l) { alert('Lead nahi mila. Refresh kariye.'); return; }
+            const r = leadChecklist(l);
+            const g = { Female: 'Girls', Male: 'Boys', 'Co-ed': 'Co-ed' }[l.gender] || '';
+            const chetavni = (l.tasks || []).filter(t => /^(⛔|⚠)/.test(String(t || '')));
+            const aaj = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+            const row = x => `<tr class="${x.ok ? 'ok' : 'no'}"><td class="i">${x.ok ? '&#9989;' : '&#128993;'}</td><td><b>${esc(x.k)}</b>${x.v ? `<br><span>${esc(x.v)}</span>` : (x.ok ? '' : '<br><span>Owner se lena hai</span>')}</td><td class="b">${x.ok ? '' : `<button onclick="bharo()">Bharein &rarr;</button>`}</td></tr>`;
+            const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(l.name || 'Hostel')} - Kya baaki hai</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1e293b;background:#fff}
+.w{max-width:760px;margin:0 auto;padding:22px 18px 40px}
+.h{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1e293b;padding-bottom:12px;margin-bottom:14px;gap:10px}
+.logo{font-size:24px;font-weight:800;color:#6366f1}.sub{font-size:13px;color:#64748b;font-weight:600}
+.st{border:3px solid #f59e0b;color:#b45309;font-weight:800;padding:4px 10px;border-radius:8px;text-align:center;font-size:15px}.st small{display:block;font-size:10px;font-weight:600}
+h1{font-size:24px;margin:4px 0}.ad{font-size:13px;color:#475569;margin:0 0 12px}
+.pb{display:flex;align-items:center;gap:10px;margin-bottom:12px}.pb div{flex:1;height:9px;background:#f1f5f9;border-radius:9px;overflow:hidden}.pb i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#22c55e)}.pb b{font-size:13px;white-space:nowrap}
+.ch{background:#fef2f2;border:1px solid #fca5a5;color:#b91c1c;font-weight:800;font-size:13px;padding:8px 10px;border-radius:8px;margin-bottom:12px}
+table{width:100%;border-collapse:collapse}td{padding:9px 6px;border-bottom:1px solid #e2e8f0;font-size:14px;vertical-align:top}td span{font-size:12px;color:#64748b}
+td.i{width:30px}td.b{text-align:right;width:110px}tr.no{background:#fffbeb}
+button{border:0;border-radius:9px;padding:7px 11px;font-weight:800;font-size:12px;color:#fff;background:linear-gradient(135deg,#6366f1,#8b5cf6);cursor:pointer;font-family:inherit}
+.f{margin-top:14px;font-size:12px;color:#334155;background:#f8fafc;border-left:4px solid #6366f1;padding:8px 12px}
+.top{display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px}.top button.p{background:#1e293b}
+@media print{.top,td.b,.f{display:none}tr.no{background:#fffbeb !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body><div class="w">
+<div class="top"><button class="p" onclick="window.print()">&#128424; PDF / Print</button><button onclick="bharo()">Hostel banao &rarr;</button></div>
+<div class="h"><div><div class="logo">HostelOM</div><div class="sub">Hostel card &middot; Kya baaki hai &middot; ${esc(aaj)}</div></div><div class="st">DRAFT<small>Guest ko nahi dikhta</small></div></div>
+<h1>${esc(l.name || '')}</h1>
+<p class="ad">&#128205; ${esc([l.address, l.locality, l.city].filter((x, i, a) => x && !a.slice(0, i).some(y => y && String(y).toLowerCase().includes(String(x).toLowerCase()))).join(', ') || 'Pata baaki')}${g ? ' &middot; ' + g : ''}${l.leadCode ? ' &middot; ' + esc(l.leadCode) : ''}</p>
+${chetavni.length ? `<div class="ch">${chetavni.map(esc).join('<br>')}</div>` : ''}
+<div class="pb"><div><i style="width:${r.pct}%"></i></div><b>${r.pct}% taiyaar &middot; ${r.baaki.length} cheez baaki</b></div>
+<table>${r.rows.filter(x => x.ok).map(row).join('')}${r.rows.filter(x => !x.ok).map(row).join('')}</table>
+<p class="f">"Bharein" dabate hi app me isi lead ka <b>Hostel banao</b> khulega, jo jaankari pehle se hai wo bhari hui. Sab bharne ke baad listing Admin ke paas approval me jati hai.</p>
+</div><script>
+function bharo(){try{if(window.opener&&!window.opener.closed&&window.opener.buildHostelFromLead){window.opener.focus();window.opener.buildHostelFromLead(${JSON.stringify(String(l.id))});window.close();return;}}catch(e){}alert('App wali khidki band ho gayi hai. App me Leads kholkar "Hostel banao" dabaiye.');}
+<\/script></body></html>`;
+            const w = window.open('', '_blank');
+            if (!w) { alert('Naya panna nahi khula. Pop-up ki ijazat dijiye.'); return; }
+            w.document.open(); w.document.write(html); w.document.close();
+        }
+
         // Card ka beech ka hissa. Alag function isliye ki renderLeads ka template
         // pehle hi bahut lamba hai aur yahan chaar alag-alag cheezein sochni hain.
         function leadFacts(l) {
