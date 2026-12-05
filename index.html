@@ -5664,6 +5664,193 @@
             await refreshLeads();      // "Mere kaam" khud ek chhaant hai
         }
 
+        // ==========================================
+        // TEAM CHAT — admin aur staff ek dusre se app ke andar baat karein.
+        // Sab kuch backend (/team/*) se jaata hai, require_staff ke peeche — guest/owner ko
+        // na ye screen dikhti hai na data milta hai. Naye sandesh par push bhi jaata hai.
+        // ==========================================
+        let teamCameFrom = 'screenAdminDashboard';
+        let teamWith = 'all';
+        let teamPeopleList = [];
+        let teamMe = null;
+        let teamTimer = null;
+        let teamLatest = {};
+        let teamLastSig = '';
+
+        function teamSeenGet() { try { return JSON.parse(localStorage.getItem('teamSeen') || '{}'); } catch (e) { return {}; } }
+        function teamSeenSet(k, v) { try { const m = teamSeenGet(); m[k] = v; localStorage.setItem('teamSeen', JSON.stringify(m)); } catch (e) {} }
+        function teamEsc(t) { return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+        function teamIsNarrow() { return window.innerWidth < 700; }
+        const TEAM_ROLE = { admin: 'Admin', field: 'Field', support: 'Calling', verifier: 'Verifier' };
+
+        async function openTeamChat(from) {
+            teamCameFrom = from || 'screenAdminDashboard';
+            const sc = document.getElementById('screenTeamChat');
+            goTo('screenTeamChat');
+            document.getElementById('teamErr').style.display = 'none';
+            await teamLoadPeople();
+            teamPollUnread();
+            await teamOpen(teamWith || 'all');
+            if (teamIsNarrow()) teamShowList();
+            clearInterval(teamTimer);
+            teamTimer = setInterval(() => {
+                const el = document.getElementById('screenTeamChat');
+                if (!el || el.classList.contains('hidden')) { clearInterval(teamTimer); teamTimer = null; return; }
+                teamLoadMsgs(true); teamPollUnread();
+            }, 8000);
+        }
+        function teamGoBack() {
+            clearInterval(teamTimer); teamTimer = null;
+            goTo(teamCameFrom || 'screenAdminDashboard');
+            teamPollUnread();
+        }
+        function teamRefresh() { teamLoadPeople(); teamLoadMsgs(); }
+
+        async function teamLoadPeople() {
+            const box = document.getElementById('teamPeople');
+            try {
+                const r = await apiFetch('/team/people');
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.error || r.status);
+                teamPeopleList = j.people || []; teamMe = j.me || null;
+                document.getElementById('teamSubtitle').innerText = teamMe ? ('Aap: ' + teamMe.name) : 'Admin aur staff aapas me';
+            } catch (e) {
+                box.innerHTML = '<p style="font-size:12px;color:#dc2626;font-weight:700;padding:8px;">Team list nahi aayi. Login dobara karke dekhiye.</p>';
+                return;
+            }
+            teamRenderPeople();
+        }
+
+        function teamRenderPeople() {
+            const box = document.getElementById('teamPeople');
+            const seen = teamSeenGet();
+            const row = (key, icon, name, sub) => {
+                const unread = teamLatest[key] && teamLatest[key] > (seen[key] || '');
+                const active = teamWith === key;
+                return `<button type="button" onclick="teamOpen('${key}')" style="width:100%;display:flex;align-items:center;gap:10px;padding:10px;border-radius:16px;margin-bottom:6px;text-align:left;background:${active ? '#eef2ff' : 'transparent'};border:1px solid ${active ? '#c7d2fe' : 'transparent'};">
+                    <div style="width:38px;height:38px;border-radius:14px;flex-shrink:0;background:${key === 'all' ? 'linear-gradient(135deg,#6366f1,#8b5cf6,#ec4899)' : '#e0e7ff'};color:${key === 'all' ? '#fff' : '#4f46e5'};font-weight:900;display:flex;align-items:center;justify-content:center;">${icon}</div>
+                    <div style="flex:1;min-width:0;"><div style="font-weight:900;font-size:14px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${teamEsc(name)}</div><div style="font-size:11px;font-weight:700;color:#94a3b8;">${teamEsc(sub)}</div></div>
+                    ${unread ? '<span style="width:10px;height:10px;border-radius:99px;background:#6366f1;flex-shrink:0;"></span>' : ''}
+                </button>`;
+            };
+            let h = row('all', '👥', 'Poori Team', 'Sabko ek saath');
+            h += '<div style="font-size:10px;font-weight:900;color:#94a3b8;letter-spacing:.1em;text-transform:uppercase;margin:10px 4px 6px;">Ek-ek se baat</div>';
+            if (!teamPeopleList.length) h += '<p style="font-size:12px;color:#94a3b8;font-weight:700;padding:6px;">Abhi team me koi aur nahi. Staff jodne ke baad yahan dikhenge.</p>';
+            teamPeopleList.forEach(p => { h += row(p.uid, (p.name.trim()[0] || '?').toUpperCase(), p.name, TEAM_ROLE[p.role] || p.role); });
+            box.innerHTML = h;
+        }
+
+        async function teamOpen(key) {
+            teamWith = key; teamLastSig = '';
+            const p = teamPeopleList.find(x => x.uid === key);
+            document.getElementById('teamConvoName').innerText = key === 'all' ? 'Poori Team' : (p ? p.name : 'Team');
+            document.getElementById('teamConvoSub').innerText = key === 'all' ? 'Sabko jayega' : (p ? (TEAM_ROLE[p.role] || p.role) + ' · sirf aap dono' : '');
+            document.getElementById('teamConvoAvatar').innerText = key === 'all' ? '👥' : ((p && p.name.trim()[0]) || '?').toUpperCase();
+            if (teamIsNarrow()) teamShowConvo();
+            teamRenderPeople();
+            await teamLoadMsgs();
+        }
+        function teamShowList() {
+            if (!teamIsNarrow()) return;
+            document.getElementById('teamPeople').style.display = ''; document.getElementById('teamPeople').style.width = '100%'; document.getElementById('teamPeople').style.borderRight = '0';
+            document.getElementById('teamConvo').style.display = 'none';
+        }
+        function teamShowConvo() {
+            document.getElementById('teamPeople').style.display = teamIsNarrow() ? 'none' : '';
+            document.getElementById('teamConvo').style.display = 'flex';
+            document.getElementById('teamBackToList').style.display = teamIsNarrow() ? '' : 'none';
+        }
+
+        async function teamLoadMsgs(quiet) {
+            const box = document.getElementById('teamMsgs');
+            if (!quiet) box.innerHTML = '<div style="display:flex;justify-content:center;padding:30px;"><div class="loader"></div></div>';
+            let rows = [];
+            try {
+                const r = await apiFetch('/team/messages?with=' + encodeURIComponent(teamWith));
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.error || r.status);
+                rows = j.messages || [];
+            } catch (e) {
+                if (!quiet) box.innerHTML = '<p style="text-align:center;color:#dc2626;font-size:12px;font-weight:700;padding:30px;">Sandesh nahi aaye. Thodi der me dobara dekhiye.</p>';
+                return;
+            }
+            const sig = rows.length + '|' + (rows.length ? rows[rows.length - 1].id : '');
+            if (quiet && sig === teamLastSig) return;
+            teamLastSig = sig;
+            if (rows.length) teamSeenSet(teamWith, rows[rows.length - 1].createdAt || '');
+            if (!rows.length) {
+                box.innerHTML = '<div style="text-align:center;padding:40px 10px;"><div style="font-size:30px;">💬</div><p style="font-size:13px;font-weight:800;color:#94a3b8;margin-top:6px;">Abhi koi sandesh nahi</p><p style="font-size:11px;font-weight:700;color:#cbd5e1;">Neeche likh kar shuru kariye</p></div>';
+                teamRenderPeople(); return;
+            }
+            let lastDay = '';
+            box.innerHTML = rows.map(m => {
+                const when = m.createdAt ? new Date(m.createdAt) : null;
+                let chip = '';
+                if (when) {
+                    const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+                    let lab = when.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                    if (when.toDateString() === t.toDateString()) lab = 'Aaj'; else if (when.toDateString() === y.toDateString()) lab = 'Kal';
+                    if (lab !== lastDay) { lastDay = lab; chip = `<div style="display:flex;justify-content:center;margin:8px 0;"><span style="font-size:10px;font-weight:900;color:#94a3b8;background:#f1f5f9;padding:3px 12px;border-radius:99px;">${lab}</span></div>`; }
+                }
+                const time = when ? when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+                const who = (!m.mine && teamWith === 'all') ? `<div style="font-size:10.5px;font-weight:900;color:#6366f1;margin-bottom:2px;">${teamEsc(m.fromName)} · ${teamEsc(TEAM_ROLE[m.fromRole] || m.fromRole || '')}</div>` : '';
+                return chip + `<div style="display:flex;justify-content:${m.mine ? 'flex-end' : 'flex-start'};">
+                    <div style="max-width:78%;padding:8px 12px;border-radius:18px;${m.mine ? 'background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border-bottom-right-radius:6px;' : 'background:#f1f5f9;color:#1e293b;border-bottom-left-radius:6px;'}">
+                        ${who}<div style="font-size:13.5px;font-weight:600;line-height:1.35;white-space:pre-wrap;word-break:break-word;">${teamEsc(m.text)}</div>
+                        <div style="font-size:9.5px;font-weight:800;text-align:right;margin-top:3px;opacity:.7;">${time}</div>
+                    </div></div>`;
+            }).join('');
+            box.scrollTop = box.scrollHeight;
+            teamRenderPeople();
+            teamUpdateBadges();
+        }
+
+        async function teamSend() {
+            const inp = document.getElementById('teamInput');
+            const btn = document.getElementById('teamSendBtn');
+            const err = document.getElementById('teamErr');
+            const text = (inp.value || '').trim();
+            if (!text) return;
+            btn.disabled = true; err.style.display = 'none';
+            try {
+                const r = await apiFetch('/team/send', { method: 'POST', body: JSON.stringify({ text, to: teamWith }) });
+                const j = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(j.error || 'Sandesh nahi gaya');
+                inp.value = '';
+                await teamLoadMsgs(true);
+            } catch (e) {
+                err.innerText = e.message || 'Sandesh nahi gaya'; err.style.display = '';
+            } finally { btn.disabled = false; inp.focus(); }
+        }
+
+        // Badge: kisi bhi baat-cheet me naya sandesh jo abhi dekha nahi.
+        async function teamPollUnread() {
+            try {
+                const r = await apiFetch('/team/unread');
+                if (!r.ok) return;
+                const j = await r.json();
+                teamLatest = j.latest || {};
+                teamUpdateBadges();
+                const sc = document.getElementById('screenTeamChat');
+                if (sc && !sc.classList.contains('hidden')) teamRenderPeople();
+            } catch (e) {}
+        }
+        function teamUpdateBadges() {
+            const seen = teamSeenGet();
+            const n = Object.keys(teamLatest).filter(k => teamLatest[k] > (seen[k] || '')).length;
+            document.querySelectorAll('.team-badge').forEach(b => {
+                if (n) { b.innerText = n; b.classList.remove('hidden'); } else b.classList.add('hidden');
+            });
+        }
+        // Admin ya staff desk khulte hi aur har minute badge taaza ho. Jo staff nahi hai
+        // uske liye server 403 deta hai aur ye chupchaap ruk jata hai.
+        setInterval(() => {
+            const a = document.getElementById('screenAdminDashboard'), f = document.getElementById('screenFieldDesk');
+            if ((a && !a.classList.contains('hidden')) || (f && !f.classList.contains('hidden'))) teamPollUnread();
+        }, 60000);
+        window.openTeamChat = openTeamChat; window.teamGoBack = teamGoBack; window.teamRefresh = teamRefresh;
+        window.teamOpen = teamOpen; window.teamSend = teamSend; window.teamShowList = teamShowList;
+
         function leadsGoBack() {
             goTo(leadsCameFrom || 'screenAdminDashboard');
         }
